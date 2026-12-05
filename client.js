@@ -553,7 +553,7 @@ window.__ModuleLoader__.load({
 
         h('div', { className: 'dsc-card' },
           h('h3', null, '每日自动签到',
-            h('span', { className: 'dsc-sub' }, '默认开启，每天（UTC+8）只跑一次')),
+            h('span', { className: 'dsc-sub' }, '每天 00:00 签到，失败 12:00 补签（UTC+8）')),
           h('div', { className: 'dsc-row' },
             h('label', { className: 'dsc-switch' },
               h('input', {
@@ -571,7 +571,7 @@ window.__ModuleLoader__.load({
               onClick: () => void runCheckin(),
             }, busy === 'checkin' ? '签到中…' : '立即签到')),
           h('div', { className: 'dsc-grid' },
-            h('div', { className: 'dsc-stat' }, h('b', null, (auto && auto.lastDate) || '—'), h('span', null, '上次签到日期')),
+            h('div', { className: 'dsc-stat' }, h('b', null, (auto && (auto.lastRunDate || auto.lastDate)) || '—'), h('span', null, '上次运行日期')),
             h('div', { className: 'dsc-stat' }, h('b', null, String(totalAccounts)), h('span', null, '已登录账号')),
             h('div', { className: 'dsc-stat' }, h('b', null, String(channels.length)), h('span', null, '签到渠道'))),
           auto && auto.lastResult ? h('div', { className: 'dsc-note' }, '上次结果：' + auto.lastResult + (auto.lastAt ? '（' + fmtTime(auto.lastAt) + '）' : '')) : null,

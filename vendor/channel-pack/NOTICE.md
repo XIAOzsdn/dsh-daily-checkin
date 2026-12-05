@@ -44,6 +44,7 @@ OFM_ESBUILD_DIR=/tmp/ofm-channel-build npm run channel-pack
 ## OFM 本地适配
 
 - `src/index.ts`：增加可选 `disableOpencode` 挂载配置；OFM 开启它时跳过重复 OpenCode adapter、默认匿名账号和能力表预热，保留历史账号及凭据。省略时维持上游行为。
+- 自动签到排程：由「启动 30 秒 + 每小时轮询」改为固定 **UTC+8 00:00 全量签到、12:00 只补签凌晨失败渠道**；新增 `lastRunDate / lastRunAt / lastRetryDate / success` 状态字段，面板日期改为显示最近一次运行日，避免日期停留在旧的一天。凌晨已成功的渠道在中午补签时直接跳过。
 - `src/channel-pack-rpc.ts`：追加同一配置，关闭时拒绝 `opencode.*` 与通用 `account.create(provider=opencode)`。
 - 打包入口改为 `src/index.ts`；宿主模块仍保持外部，undici 内联。
 - 再构建使用 esbuild 0.25.12，undici 8.11.2 沿用根目录锁文件，未借此升级运行依赖。

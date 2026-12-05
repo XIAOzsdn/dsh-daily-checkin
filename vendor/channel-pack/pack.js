@@ -60310,7 +60310,11 @@ var DEFAULT_AUTO_CHECKIN = {
   lastResult: "",
   lastAt: 0,
   channels: [],
-  dismissedRunAt: 0
+  dismissedRunAt: 0,
+  lastRunDate: "",
+  lastRunAt: 0,
+  lastRetryDate: "",
+  success: {}
 };
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 var MAX_CHANNEL_ENTRIES = 24;
@@ -60324,6 +60328,14 @@ function sanitizeChannels(raw) {
     if (typeof record.text !== "string") continue;
     out.push({ provider: record.provider, text: record.text.slice(0, 120) });
     if (out.length >= MAX_CHANNEL_ENTRIES) break;
+  }
+  return out;
+}
+function sanitizeSuccess(raw) {
+  const out = {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof key === "string" && key.length > 0 && key.length <= 64 && typeof value === "string" && DATE_RE.test(value)) out[key] = value;
   }
   return out;
 }
@@ -60341,7 +60353,11 @@ function sanitizeAutoCheckin(raw) {
     lastResult: typeof record.lastResult === "string" ? record.lastResult : "",
     lastAt: ms(record.lastAt),
     channels: sanitizeChannels(record.channels),
-    dismissedRunAt: ms(record.dismissedRunAt)
+    dismissedRunAt: ms(record.dismissedRunAt),
+    lastRunDate: typeof record.lastRunDate === "string" && DATE_RE.test(record.lastRunDate) ? record.lastRunDate : "",
+    lastRunAt: ms(record.lastRunAt),
+    lastRetryDate: typeof record.lastRetryDate === "string" && DATE_RE.test(record.lastRetryDate) ? record.lastRetryDate : "",
+    success: sanitizeSuccess(record.success)
   };
 }
 function utc8DateString(nowMs = Date.now()) {
@@ -60395,7 +60411,11 @@ var FileAutoCheckinStore = class {
       lastResult: doc.lastResult,
       lastAt: doc.lastAt,
       channels: doc.channels,
-      dismissedRunAt: doc.dismissedRunAt
+      dismissedRunAt: doc.dismissedRunAt,
+      lastRunDate: doc.lastRunDate,
+      lastRunAt: doc.lastRunAt,
+      lastRetryDate: doc.lastRetryDate,
+      success: doc.success
     }, null, 2), "utf-8");
     renameSync6(tmp, this.path);
   }
@@ -60461,7 +60481,11 @@ function createAutoCheckin(deps) {
     return {
       enabled: doc.enabled,
       lastDate: doc.lastDate,
-      ranToday: doc.lastDate !== "" && doc.lastDate === today(),
+      lastRunDate: doc.lastRunDate,
+      lastRunAt: doc.lastRunAt,
+      lastRetryDate: doc.lastRetryDate,
+      success: { ...doc.success },
+      ranToday: doc.lastRunDate !== "" && doc.lastRunDate === today(),
       running: running2,
       lastResult: doc.lastResult,
       lastAt: doc.lastAt,
@@ -60470,8 +60494,10 @@ function createAutoCheckin(deps) {
       dismissed: doc.lastAt > 0 && doc.dismissedRunAt === doc.lastAt
     };
   }
-  async function performRun() {
+  async function performRun(phase = "midnight") {
     const totals = emptyTotals2();
+    const day = today();
+    const success = { ...doc.success };
     let providers = [];
     try {
       providers = [...new Set(await deps.listProviderIds())].sort();
@@ -60479,10 +60505,24 @@ function createAutoCheckin(deps) {
       deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\uFF1A\u8BFB\u53D6\u8D26\u53F7\u6C60\u5931\u8D25\uFF0C\u672C\u6B21\u8DF3\u8FC7: ${String(error)}`);
       return;
     }
+    // 中午补签只处理凌晨没有完全成功的渠道；凌晨已成功的渠道直接跳过。
+    if (phase === "noon") {
+      providers = providers.filter((provider) => success[provider] !== day);
+      if (providers.length === 0) {
+        doc = { ...doc, lastRetryDate: day };
+        try {
+          await deps.store.save(doc);
+        } catch (error) {
+          deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\u8865\u7B7E\u65E5\u671F\u5199\u5165\u5931\u8D25: ${String(error)}`);
+        }
+        return;
+      }
+    }
     const channels = [];
     for (const provider of providers) {
       if (isAutoCheckinExcluded(provider)) {
         totals.skipped += 1;
+        success[provider] = day;
         channels.push({ provider, text: "\u9700\u624B\u52A8\u7B7E\u5230" });
         continue;
       }
@@ -60491,6 +60531,7 @@ function createAutoCheckin(deps) {
         result = await deps.claim(provider);
       } catch (error) {
         totals.errors += 1;
+        delete success[provider];
         channels.push({ provider, text: "\u51FA\u9519" });
         deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\uFF1A${provider} \u8C03\u7528\u5F02\u5E38: ${String(error)}`);
         continue;
@@ -60499,10 +60540,12 @@ function createAutoCheckin(deps) {
         const message2 = typeof result.error?.message === "string" ? result.error.message : "";
         if (isUnsupportedCheckin(message2)) {
           totals.skipped += 1;
+          success[provider] = day;
           channels.push({ provider, text: "\u65E0\u7B7E\u5230\u63A5\u53E3" });
           continue;
         }
         totals.errors += 1;
+        delete success[provider];
         channels.push({ provider, text: "\u51FA\u9519" });
         deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\uFF1A${provider} \u5931\u8D25: ${message2 || "\u672A\u77E5\u9519\u8BEF"}`);
         continue;
@@ -60510,6 +60553,7 @@ function createAutoCheckin(deps) {
       totals.providers += 1;
       const summary = result.value?.summary;
       if (summary === void 0) {
+        success[provider] = day;
         channels.push({ provider, text: "\u65E0\u53EF\u9886" });
         continue;
       }
@@ -60522,19 +60566,24 @@ function createAutoCheckin(deps) {
       totals.inactive += summary.inactive;
       totals.failed += summary.failed;
       totals.coversToday += summary.coversToday ?? summary.claimed + summary.alreadyClaimed;
+      if ((Number(summary.failed) || 0) > 0) delete success[provider];
+      else success[provider] = day;
       channels.push({ provider, text: describeChannel(summary) });
     }
-    if (!shouldMarkToday(totals)) {
-      deps.warn?.(
-        `[channel-pack] \u81EA\u52A8\u7B7E\u5230\u672A\u8BB0\u5165\u4ECA\u65E5\uFF08\u4E0B\u6B21\u542F\u52A8\u4F1A\u91CD\u8BD5\uFF09\uFF1A${describeRun(totals)}`
-      );
-      return;
+    // 无论成功与否都记录本次运行日期与结果：面板日期永远显示今天的运行日，
+    // 是否真的领到由 lastResult / success 表达，避免日期停在旧的一天。
+    for (const key of Object.keys(success)) {
+      if (success[key] !== day) delete success[key];
     }
     doc = {
       ...doc,
-      lastDate: today(),
+      lastDate: totals.coversToday > 0 ? day : doc.lastDate,
       lastResult: describeRun(totals),
       lastAt: now(),
+      lastRunDate: day,
+      lastRunAt: now(),
+      lastRetryDate: phase === "noon" ? day : doc.lastRetryDate,
+      success,
       channels,
       // ⚠️ 新一轮跑完要**清掉上一次的「已关闭」标记**：否则用户关过一次后，
       // 明天的新结果会被旧标记静默藏住（`dismissed` 的判据是 lastAt 相等）。
@@ -60547,12 +60596,18 @@ function createAutoCheckin(deps) {
     }
     deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\u5B8C\u6210\uFF08${today()}\uFF09\uFF1A${doc.lastResult}`);
   }
-  function runIfDue() {
+  function runIfDue(phase = "midnight") {
     if (inflight !== null) return inflight;
     if (!doc.enabled) return Promise.resolve();
-    if (doc.lastDate !== "" && doc.lastDate === today()) return Promise.resolve();
+    const day = today();
+    if (phase === "noon") {
+      if (doc.lastRetryDate === day) return Promise.resolve();
+      if (doc.lastRunDate !== day) return Promise.resolve();
+    } else if (doc.lastRunDate === day) {
+      return Promise.resolve();
+    }
     running2 = true;
-    const task = performRun().catch((error) => {
+    const task = performRun(phase).catch((error) => {
       deps.warn?.(`[channel-pack] \u81EA\u52A8\u7B7E\u5230\u5F02\u5E38: ${String(error)}`);
     }).finally(() => {
       running2 = false;
@@ -60561,30 +60616,59 @@ function createAutoCheckin(deps) {
     inflight = task;
     return task;
   }
+  function nextUtc8At(hour) {
+    const nowMs = now();
+    const shifted = new Date(nowMs + QODER_BILLING_UTC_OFFSET_MS);
+    const year = shifted.getUTCFullYear();
+    const month = shifted.getUTCMonth();
+    const date = shifted.getUTCDate();
+    let target = Date.UTC(year, month, date, hour, 0, 0) - QODER_BILLING_UTC_OFFSET_MS;
+    if (target <= nowMs) target += 864e5;
+    return target;
+  }
+  function cancelTimers() {
+    pending?.cancel();
+    pending = null;
+    repeat?.cancel();
+    repeat = null;
+  }
+  function runWhenIdle(phase) {
+    if (inflight === null) return runIfDue(phase);
+    return inflight.then(() => runIfDue(phase), () => runIfDue(phase));
+  }
+  /**
+   * 固定排程：每天 UTC+8 00:00 全量签到；12:00 只补签凌晨失败的渠道。
+   * 启动时若今天还没跑过，立即补跑一次，避免电脑 00:00 未开机导致漏签。
+   */
+  function scheduleNextCheckin() {
+    cancelTimers();
+    if (!doc.enabled) return;
+    const nowMs = now();
+    if (doc.lastRunDate !== today()) {
+      void runWhenIdle("midnight");
+    }
+    const nextMidnight = nextUtc8At(0);
+    const nextNoon = nextUtc8At(12);
+    const fireMidnight = nextMidnight <= nextNoon;
+    const at = fireMidnight ? nextMidnight : nextNoon;
+    pending = (deps.schedule ?? defaultSchedule)(() => {
+      pending = null;
+      const task = runWhenIdle(fireMidnight ? "midnight" : "noon");
+      void task.finally(() => scheduleNextCheckin());
+    }, Math.max(0, at - nowMs));
+  }
   return {
     state,
     async setEnabled(enabled) {
       doc = { ...doc, enabled };
       await deps.store.save(doc);
-      if (enabled) void runIfDue();
+      if (enabled) scheduleNextCheckin();
+      else cancelTimers();
       return state();
     },
     start() {
-      if (repeat !== null) return;
-      const ms = deps.delayMs ?? autoCheckinDelayMs();
-      const fire = () => {
-        pending = null;
-        void runIfDue();
-      };
-      if (ms > 0) {
-        pending = (deps.schedule ?? defaultSchedule)(fire, ms);
-      } else {
-        fire();
-      }
-      // The one-shot fire above only covers the day the process started. The
-      // hourly repeat is what makes "daily" true across UTC+8 midnight and
-      // sleep/wake; `runIfDue` gates each tick, so idle ticks are free.
-      repeat = (deps.repeatSchedule ?? defaultRepeatSchedule)(() => void runIfDue(), deps.repeatMs ?? AUTO_CHECKIN_REPEAT_MS);
+      if (pending !== null) return;
+      scheduleNextCheckin();
     },
     runIfDue,
     async dismiss() {
@@ -60597,10 +60681,7 @@ function createAutoCheckin(deps) {
       return state();
     },
     stop() {
-      pending?.cancel();
-      pending = null;
-      repeat?.cancel();
-      repeat = null;
+      cancelTimers();
     }
   };
 }
