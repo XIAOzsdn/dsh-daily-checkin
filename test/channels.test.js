@@ -27,7 +27,7 @@ test('保留与移除名单不重叠', () => {
   assert.deepEqual(overlap, []);
   assert.equal(new Set(CHANNEL_IDS).size, CHANNEL_IDS.length);
   assert.equal(new Set(BLOCKED_IDS).size, BLOCKED_IDS.length);
-  assert.equal(BLOCKED_CHANNELS.length, 4);
+  assert.equal(BLOCKED_CHANNELS.length, 5);
 });
 
 test('配置归一化：非法输入回落默认值', () => {

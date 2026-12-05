@@ -10,7 +10,8 @@
 >   （维护者：**XIAOzsdn**）
 >
 > **关系说明**：本仓库是原版仓库的**非官方精简衍生版（非官方 fork / derivative）**，
-> 基于原版 `@ebony-vinyl/dsh-our-free-model@2.8.0` 的代码与内置渠道引擎做裁剪重写。
+> 基于原版 `@ebony-vinyl/dsh-our-free-model@2.8.0` 的代码与内置渠道引擎做裁剪重写，
+> 渠道引擎已跟进到包含 **WorkBuddy / CodeBuddy / CodeArts** 的十三渠道构建。
 > 本仓库**不是**原作者发布、**不是**原仓库的官方分支或续作，**不受**原作者维护、
 > 审核或背书，也**不会**自动同步原仓库的更新。原版是功能完整的模型聚合插件；
 > 本仓库只保留「每日自动签到 + 签到渠道的免费模型」。
@@ -29,7 +30,7 @@
 
 | 能力 | 说明 |
 |---|---|
-| 每日自动签到 | DSH 启动 30 秒后执行，按 UTC+8 每天只跑一次；当天失败会自动重试 |
+| 每日自动签到 | DSH 启动 30 秒后执行，按 UTC+8 每天一次，跨零点每小时补跑；当天失败会自动重试 |
 | 手动签到 | 设置页「立即签到」，逐渠道串行领取，不受每天一次限制 |
 | 账号登录 / 账号池 | 每个渠道可登录多个账号，自动轮换 |
 | 剩余积分显示 | 每个账号的剩余积分/额度（含资源包明细），签到后与每 90 秒自动刷新 |
@@ -47,6 +48,8 @@
 | TRAE | 字节 | 每日签到积分 |
 | Loomy | 讯飞 | 每日赠送额度（微信扫码登录） |
 | MiniMax Code | MiniMax | 每日签到 |
+| WorkBuddy 国内版 | 腾讯 | 与 CodeBuddy 同一端点，每日积分 |
+| CodeArts | 华为云 | 每日签到积分 |
 
 ## 2. 移除了什么
 
@@ -59,10 +62,10 @@
 - 用量看板、运行日志、数据统计
 - magpie 模型工作台、Codex/Claude 订阅侧车
 - 独立服务端、桌面端整合包
-- 无每日签到的渠道：Cline、Raccoon、ZCode（需现场验证码）、Gemini
+- 无每日签到的渠道：Cline、Raccoon、ZCode（需现场验证码）、Gemini、WorkBuddy 国际版（独立积分体系）
 
 > 说明：渠道引擎是上游编译产物（`vendor/channel-pack/pack.js`），
-> 四个被移除的渠道仍存在于引擎内，但插件启动后会关闭它们的**全部模型与账号**，
+> 上述被移除的渠道仍存在于引擎内，但插件启动后会关闭它们的**全部模型与账号**，
 > 因此不会出现在模型选择器里，也不会被签到遍历。
 
 ## 3. 安装
@@ -150,7 +153,7 @@ dsh plugin --profile desktop add "<插件绝对路径>"
 ### 方式三：ZIP / 离线复制安装
 
 ```powershell
-# 解压 dsh-daily-checkin-1.0.1.zip 后，对解压目录执行同样的 add
+# 解压 dsh-daily-checkin-1.1.0.zip 后，对解压目录执行同样的 add
 dsh plugin --profile desktop add "C:\path\to\dsh-daily-checkin"
 ```
 
@@ -248,7 +251,7 @@ npm run doctor     # 环境体检：Node、DSH_HOME、profile、渠道引擎文�
 | 渠道引擎上游 | **Jet（iJetLi）**（<https://gitee.com/iJetLi>），MIT |
 | 本仓库 | [https://github.com/XIAOzsdn/dsh-daily-checkin](https://github.com/XIAOzsdn/dsh-daily-checkin) |
 | 本仓库维护者 | **XIAOzsdn** |
-| 本仓库基线 | 原版 `@ebony-vinyl/dsh-our-free-model@2.8.0` |
+| 本仓库基线 | 原版 `@ebony-vinyl/dsh-our-free-model@2.8.0`；渠道引擎为 Jet 十三渠道构建 |
 
 ### 两者是什么关系
 
