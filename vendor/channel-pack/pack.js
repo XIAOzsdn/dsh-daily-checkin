@@ -40718,6 +40718,33 @@ function resolveChunkTimeoutMs5() {
   return Number.parseInt(process.env.DSH_TRAE_SSE_CHUNK_TIMEOUT_MS ?? "", 10) || 12e4;
 }
 var TRAE_RATE_LIMIT_FALLBACK_MS = 36e5;
+/**
+ * 按错误类别设置账号冷却时长（对齐上游 trae-cooldown-table）：
+ * - quota-exceeded（4008，日配额耗尽）→ 24h；
+ * - hard-plan（1005，套餐权益不足）→ 12h；
+ * - soft-rate（4011，频率超限）→ 60s；
+ * - 其余 → 1h 兜底。
+ * 旧实现一律 1h，导致单账号遇到 4011 后一小时都不可用，看起来像“调度坏了”。
+ */
+var TRAE_COOLDOWN_MS = {
+  "quota-exceeded": 24 * 36e5,
+  "hard-plan": 12 * 36e5,
+  "soft-rate": 6e4,
+  "not-found": 36e5,
+  "session-dead": 0,
+  "server": 36e5,
+  "client": 36e5,
+  "none": 0
+};
+function traeCooldownFor(kind) {
+  return TRAE_COOLDOWN_MS[kind] ?? TRAE_RATE_LIMIT_FALLBACK_MS;
+}
+function traeKindFromStreamCode(code) {
+  if (code === 1005) return "hard-plan";
+  if (code === 4008) return "quota-exceeded";
+  if (code === 4011) return "soft-rate";
+  return "none";
+}
 var TRAE_MAX_ROTATE = 3;
 var TRAE_ROTATABLE_STREAM_ERROR = "TRAE_ROTATABLE_STREAM_ERROR";
 function isRotatableStreamError(code) {
@@ -41247,7 +41274,7 @@ var TraeAdapter = class extends LlmAdapter5 {
             await this.options.accountPool.updateModelRateLimit(
               currentAccountId,
               options.model,
-              Date.now() + TRAE_RATE_LIMIT_FALLBACK_MS
+              Date.now() + traeCooldownFor(lastKind)
             );
           }
           const next = await this.options.accountPool.getAvailableAccount(
@@ -41269,9 +41296,12 @@ var TraeAdapter = class extends LlmAdapter5 {
           lastKind = classifyTraeError(response.status, errorText);
           if (!shouldRotateTraeAccount(lastKind)) break;
         }
+        const rateLimited = lastKind === "soft-rate";
         throw new LlmError8(
-          `trae: \u6A21\u578B ${options.model} \u6240\u6709\u8D26\u53F7\u5747\u4E0D\u53EF\u7528\uFF08${errorDetail5(errorText)}\uFF09`,
-          lastKind === "quota-exceeded" ? "QUOTA_EXCEEDED" : httpErrorCode5(lastStatus),
+          rateLimited
+            ? `trae: \u89E6\u53D1 TRAE \u9891\u7387\u9650\u5236\uFF084011\uFF09\uFF0C\u8D26\u53F7\u5DF2\u51B7\u5374 60 \u79D2\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF08${errorDetail5(errorText)}\uFF09`
+            : `trae: \u6A21\u578B ${options.model} \u6240\u6709\u8D26\u53F7\u5747\u4E0D\u53EF\u7528\uFF08${errorDetail5(errorText)}\uFF09`,
+          rateLimited ? "RATE_LIMIT" : lastKind === "quota-exceeded" ? "QUOTA_EXCEEDED" : httpErrorCode5(lastStatus),
           { status: lastStatus }
         );
       }
@@ -41289,8 +41319,9 @@ var TraeAdapter = class extends LlmAdapter5 {
         return;
       } catch (error) {
         if (error instanceof LlmError8 && error.code === TRAE_ROTATABLE_STREAM_ERROR) {
+          const streamKind = /4011/.test(error.message) ? "soft-rate" : /4008/.test(error.message) ? "quota-exceeded" : /1005/.test(error.message) ? "hard-plan" : "none";
           if (this.options.accountPool === void 0 || rotateBudget <= 0) {
-            throw new LlmError8(error.message, "QUOTA_EXCEEDED");
+            throw new LlmError8(error.message, streamKind === "soft-rate" ? "RATE_LIMIT" : "QUOTA_EXCEEDED");
           }
           if (options.signal?.aborted) throw error;
           rotateBudget -= 1;
@@ -41298,7 +41329,7 @@ var TraeAdapter = class extends LlmAdapter5 {
             await this.options.accountPool.updateModelRateLimit(
               currentAccountId,
               options.model,
-              Date.now() + TRAE_RATE_LIMIT_FALLBACK_MS
+              Date.now() + traeCooldownFor(streamKind)
             );
           }
           const next = await this.options.accountPool.getAvailableAccount(
@@ -41307,7 +41338,7 @@ var TraeAdapter = class extends LlmAdapter5 {
             triedStreamAccounts
           );
           if (next === null || next === void 0 || triedStreamAccounts.has(next.entry.id)) {
-            throw new LlmError8(error.message, "QUOTA_EXCEEDED");
+            throw new LlmError8(error.message, streamKind === "soft-rate" ? "RATE_LIMIT" : "QUOTA_EXCEEDED");
           }
           triedStreamAccounts.add(next.entry.id);
           credential = next.credential;

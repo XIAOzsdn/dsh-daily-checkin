@@ -153,7 +153,7 @@ dsh plugin --profile desktop add "<插件绝对路径>"
 ### 方式三：ZIP / 离线复制安装
 
 ```powershell
-# 解压 dsh-daily-checkin-1.2.0.zip 后，对解压目录执行同样的 add
+# 解压 dsh-daily-checkin-1.2.1.zip 后，对解压目录执行同样的 add
 dsh plugin --profile desktop add "C:\path\to\dsh-daily-checkin"
 ```
 
@@ -238,6 +238,7 @@ npm run doctor     # 环境体检：Node、DSH_HOME、profile、渠道引擎文�
 | 模型选择器里出现 Cline/Gemini 等 | 重启一次 DSH，让白名单在启动后执行；仍出现请查看日志 `[daily-checkin] 白名单` |
 | 登录后没有账号 | 登录页授权完成后等 2~5 秒，点「刷新账号」 |
 | 签到失败 | 渠道凭据过期时先点账号「刷新/重新登录」；Qoder 活动 10:00（UTC+8）才刷新 |
+| TRAE 报 `code=4011`（频率超限） | 插件已把该账号按类别冷却（4011 仅 60 秒）并自动换号；单账号请等约 1 分钟再试，不要并发狂刷。仍频繁触发可设 `DSH_TRAE_ROTATE_MACHINE_ID=1` 后重启，尝试轮换机器指纹 |
 | 与官方插件冲突 | 两个插件不能共存，卸载 `@ebony-vinyl/dsh-our-free-model` 后重启 |
 
 ## 8. 来源、作者与关系
